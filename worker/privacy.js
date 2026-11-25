@@ -30,7 +30,7 @@ export async function readBody(request) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-export async function handlePrivacy(request, env, hashVisitorToken) {
+export async function handlePrivacy(request) {
   const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', Vary: 'Cookie' });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers });
   if (request.method !== 'PUT') return json({ error: 'Method not allowed' }, 405);
@@ -48,21 +48,8 @@ export async function handlePrivacy(request, env, hashVisitorToken) {
     setIdentityCookie(headers, 'daybook_analytics', null);
   }
 
-  const legacy = identityCookie(request, 'daybook_visitor');
-  if (legacy) {
-    // Preserve existing likes before retiring the old multipurpose identity.
-    // Do not give a functional identity to readers who have never liked a post.
-    if (!identityCookie(request, 'daybook_engagement')) {
-      try {
-        const hash = await hashVisitorToken(legacy, env.STATS_SALT || 'daybook-default-salt');
-        const liked = await env.DB.prepare('SELECT 1 AS liked FROM likes WHERE visitor_hash = ? LIMIT 1').bind(hash).first();
-        if (liked) setIdentityCookie(headers, 'daybook_engagement', legacy);
-      } catch {
-        // Keep legacy likes recoverable, but still clear analytics on withdrawal.
-        return json({ error: 'Legacy likes unavailable' }, 503);
-      }
-    }
-    setIdentityCookie(headers, 'daybook_visitor', null);
+  for (const name of ['daybook_visitor', 'daybook_engagement']) {
+    if (identityCookie(request, name)) setIdentityCookie(headers, name, null);
   }
   return json({ version: 1, analytics: body.analytics });
 }

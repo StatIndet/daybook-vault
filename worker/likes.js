@@ -1,11 +1,41 @@
-// Likes are browser-scoped records, independent of page views and giscus.
-import { identityCookie, readBody } from './privacy.js';
-const cookieName = 'daybook_engagement';
+import { readBody } from './privacy.js';
 
-function json(value, status = 200, cookie) {
-  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', Vary: 'Cookie' };
-  if (cookie) headers['Set-Cookie'] = `${cookieName}=${cookie}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=31536000`;
-  return new Response(JSON.stringify(value), { status, headers });
+function json(value, status = 200) {
+  return Response.json(value, { status, headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization' } });
+}
+
+// Resolve the same encrypted session used by the giscus widget. Only the
+// verified numeric GitHub ID participates in the unique (path, identity) key.
+async function githubAccount(request) {
+  const session = /^Bearer ([^\s]{1,4096})$/.exec(request.headers.get('Authorization') || '')?.[1];
+  if (!session) return json({ error: 'Sign in with GitHub' }, 401);
+  const options = { redirect: 'error', signal: AbortSignal.timeout(6000) };
+  const exchange = await fetch('https://giscus.app/api/oauth/token', {
+    ...options, method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session }),
+  });
+  if (exchange.status === 400) return json({ error: 'Session expired' }, 401);
+  if (!exchange.ok) throw new Error('giscus unavailable');
+  const { token } = await exchange.json();
+  if (typeof token !== 'string' || !token) throw new Error('Missing GitHub token');
+  const user = await fetch('https://api.github.com/user', {
+    ...options, headers: { Authorization: 'Bearer ' + token, 'User-Agent': 'Daybook' },
+  });
+  if (user.status === 401) return json({ error: 'Session expired' }, 401);
+  if (!user.ok) throw new Error('GitHub unavailable');
+  const { id, login } = await user.json();
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof login !== 'string') throw new Error('Invalid GitHub profile');
+  return { id, login };
+}
+
+export async function handleAccount(request) {
+  if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
+  try {
+    const account = await githubAccount(request);
+    return account instanceof Response ? account : json(account);
+  } catch {
+    return json({ error: 'GitHub account unavailable' }, 503);
+  }
 }
 
 function articlePath(raw) {
@@ -16,7 +46,7 @@ function articlePath(raw) {
   } catch { return null; }
 }
 
-export async function handleLikes(request, env, hashVisitorToken) {
+export async function handleLikes(request, env) {
   const url = new URL(request.url);
   if (!['GET', 'PUT'].includes(request.method)) return json({ error: 'Method not allowed' }, 405);
   if (request.headers.get('Sec-Fetch-Site') === 'cross-site') return json({ error: 'Forbidden' }, 403);
@@ -44,11 +74,14 @@ export async function handleLikes(request, env, hashVisitorToken) {
     const published = new Set(routes.map(articlePath).filter(Boolean));
     if (paths.some(path => !published.has(path))) return json({ error: 'Unknown article' }, 404);
 
-    const saved = identityCookie(request, cookieName);
-    const token = saved || (desired === true ? crypto.randomUUID() : null);
-    const visitor = token ? await hashVisitorToken(token, env.STATS_SALT || 'daybook-default-salt') : '';
+    const mutating = desired !== undefined;
+    let visitor = '';
+    if (mutating || request.headers.has('Authorization')) {
+      const account = await githubAccount(request);
+      if (account instanceof Response) return account;
+      visitor = 'github:' + account.id;
+    }
     const statements = [];
-    const mutating = desired !== undefined && token !== null;
     if (mutating) {
       statements.push(desired
         ? env.DB.prepare('INSERT INTO likes (path, visitor_hash) VALUES (?, ?) ON CONFLICT DO NOTHING').bind(paths[0], visitor)
@@ -65,7 +98,7 @@ export async function handleLikes(request, env, hashVisitorToken) {
       const row = result.results[0];
       return { path: row.path, count: row.count, liked: Boolean(row.liked) };
     });
-    return json({ items }, 200, token !== saved ? token : undefined);
+    return json({ items, identity: 'github' });
   } catch (error) {
     console.error('[Likes] Request failed', error);
     return json({ error: 'Likes unavailable' }, 503);

@@ -54,19 +54,15 @@ test('consent separates visitor identity from aggregate views, likes and presenc
   assert.equal(read.headers.get('Set-Cookie'), null);
   assert.equal((await read.json()).items[0].liked, false);
   const liked = await call('/api/likes', { path: '/notes/example/', liked: true }, analytics);
-  const engagement = cookieFor(liked, 'daybook_engagement');
-  assert.match(engagement, /^daybook_engagement=.+/);
-  assert.notEqual(engagement.split('=')[1], analytics.split('=')[1]);
-  await call('/api/hit', { path: '/', analytics: true }, engagement);
-  assert.equal(await rows(), 1, 'Likes Cookie cannot become an analytics identity');
-
+  assert.equal(liked.status, 401);
+  const engagement = 'daybook_engagement=' + crypto.randomUUID();
   const withdrawn = await call('/api/privacy', { analytics: false }, analytics + '; ' + engagement);
   assert.match(withdrawn.headers.get('Set-Cookie'), /daybook_analytics=;.*Max-Age=0/);
-  assert.equal(cookieFor(withdrawn, 'daybook_engagement'), undefined);
+  assert.match(withdrawn.headers.getSetCookie().find(value => value.startsWith('daybook_engagement=')), /Max-Age=0/);
   const late = await call('/api/hit', { path: '/', analytics: true }, analytics);
   assert.equal(late.headers.get('Set-Cookie'), null, 'An old in-flight hit cannot recreate a deleted Cookie');
   const stillLiked = await runtime.dispatchFetch(base + '/api/likes?path=/notes/example/', { headers: { Cookie: engagement } });
-  assert.equal((await stillLiked.json()).items[0].liked, true);
+  assert.equal((await stillLiked.json()).items[0].liked, false);
 
   const presence = () => runtime.dispatchFetch(base + '/api/presence?path=/', { headers: { Origin: base, Upgrade: 'websocket', Cookie: analytics + '; ' + engagement } }).then(res => res.json());
   assert.notEqual((await presence()).id, (await presence()).id, 'Presence identifies connections, not returning browsers');
@@ -78,7 +74,8 @@ test('legacy likes survive retiring the old multipurpose cookie', async () => {
   const hash = Buffer.from(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(token))).toString('hex');
   await db.prepare('INSERT INTO likes (path, visitor_hash) VALUES (?, ?)').bind('/notes/example/', hash).run();
   const migrated = await call('/api/privacy', { analytics: false }, 'daybook_visitor=' + token);
-  assert.equal(cookieFor(migrated, 'daybook_engagement'), 'daybook_engagement=' + token);
+  assert.equal(cookieFor(migrated, 'daybook_engagement'), undefined);
+  assert.equal((await db.prepare('SELECT count FROM like_counts WHERE path = ?').bind('/notes/example/').first()).count, 1);
   assert.match(migrated.headers.getSetCookie().find(value => value.startsWith('daybook_visitor=')), /Max-Age=0/);
   const withoutLikes = await call('/api/privacy', { analytics: false }, 'daybook_visitor=' + crypto.randomUUID());
   assert.equal(cookieFor(withoutLikes, 'daybook_engagement'), undefined);

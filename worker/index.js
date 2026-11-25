@@ -1,4 +1,4 @@
-import { handleLikes } from './likes.js';
+import { handleAccount, handleLikes } from './likes.js';
 import { handlePrivacy, identityCookie, readBody } from './privacy.js';
 import { readProfile, refreshProfile } from './github-sync.js';
 import { rewriteHome } from './github-home.js';
@@ -100,8 +100,9 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    if (url.pathname === '/api/likes') return handleLikes(request, env, hashVisitorToken);
-    if (url.pathname === '/api/privacy') return handlePrivacy(request, env, hashVisitorToken);
+    if (url.pathname === '/api/account') return handleAccount(request);
+    if (url.pathname === '/api/likes') return handleLikes(request, env);
+    if (url.pathname === '/api/privacy') return handlePrivacy(request);
 
     if (url.pathname === '/api/github') {
       if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method Not Allowed', { status: 405 });

@@ -6,6 +6,17 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const harness = `import worker from './index.js';
+globalThis.fetch = async (url, init) => {
+  if (url === 'https://giscus.app/api/oauth/token') {
+    const { session } = JSON.parse(init.body);
+    if (session === 'offline') return new Response('', { status: 503 });
+    if (!/^session-[0-9]+(-other-device)?$/.test(session)) return new Response('', { status: 400 });
+    return Response.json({ token: 'oauth-' + session.split('-')[1] });
+  }
+  if (url !== 'https://api.github.com/user') throw new Error('Unexpected upstream');
+  const id = Number(init.headers.Authorization.replace('Bearer oauth-', ''));
+  return Response.json({ id, login: 'reader-' + id });
+};
 export default { fetch(request, env, ctx) {
   return worker.fetch(request, { ...env, ASSETS: { fetch: async () =>
     request.headers.has('X-Fail-Routes') ? new Response('missing', {status: 404}) :
@@ -24,34 +35,32 @@ const migration = await readFile(new URL('../migrations/0002_likes.sql', import.
 const statements = migration.replace(/--[^\n]*/g, '').match(/CREATE TRIGGER[\s\S]*?END;|CREATE TABLE[\s\S]*?;/g);
 for (const statement of statements) await db.exec(statement.replace(/\s+/g, ' '));
 const base = 'https://example.com';
-const get = (paths, cookie, extra = {}) => runtime.dispatchFetch(`${base}/api/likes?${new URLSearchParams(paths.map(path => ['path', path]))}`, { headers: { ...(cookie ? { Cookie: cookie } : {}), ...extra } });
-const put = (path, liked, cookie, extra = {}) => runtime.dispatchFetch(`${base}/api/likes`, { method: 'PUT', headers: { Origin: base, 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...extra }, body: JSON.stringify({ path, liked }) });
+const get = (paths, session, extra = {}) => runtime.dispatchFetch(`${base}/api/likes?${new URLSearchParams(paths.map(path => ['path', path]))}`, { headers: { ...(session ? { Authorization: 'Bearer ' + session } : {}), ...extra } });
+const put = (path, liked, session, extra = {}) => runtime.dispatchFetch(`${base}/api/likes`, { method: 'PUT', headers: { Origin: base, 'Content-Type': 'application/json', ...(session ? { Authorization: 'Bearer ' + session } : {}), ...extra }, body: JSON.stringify({ path, liked }) });
 const state = async response => { assert.equal(response.status, 200, await response.clone().text()); return (await response.json()).items[0]; };
 const cookieFor = response => response.headers.get('Set-Cookie')?.split(';')[0];
 
-test('likes survive revisits, deduplicate retries, cancel once, and remain private to each browser', async () => {
-  const first = await get(['/notes/example/']);
-  assert.equal(cookieFor(first), undefined, 'Reading likes must not create a Cookie');
+test('verified account likes survive new sessions and reject anonymous or invalid writes', async () => {
+  const path = '/notes/example/';
+  const first = await get([path]);
+  assert.equal(cookieFor(first), undefined);
   assert.match(first.headers.get('Cache-Control'), /no-store/);
-  assert.deepEqual(await state(first), { path: '/notes/example/', count: 0, liked: false });
-  const created = await put('/notes/example/', true);
-  const cookie = cookieFor(created);
-  assert.match(cookie, /^daybook_engagement=/);
-  assert.match(created.headers.get('Set-Cookie'), /HttpOnly; Secure; SameSite=Lax/);
+  assert.deepEqual(await state(first), { path, count: 0, liked: false });
+  for (const [session, status] of [[null, 401], ['forged', 401], ['offline', 503]]) {
+    assert.equal((await put(path, true, session, { Cookie: 'daybook_engagement=' + crypto.randomUUID() })).status, status);
+  }
+  const profile = await runtime.dispatchFetch(base + '/api/account', { headers: { Authorization: 'Bearer session-42' } });
+  assert.deepEqual(await profile.json(), { id: 42, login: 'reader-42' });
+  const created = await put(path, true, 'session-42');
+  assert.equal(cookieFor(created), undefined);
   assert.equal((await state(created)).count, 1);
-  assert.equal((await state(await put('/notes/example/', true, cookie))).count, 1);
-  const revisited = await get(['/notes/example/?ui=en_US#heading'], cookie);
-  assert.equal(cookieFor(revisited), undefined);
-  assert.deepEqual(await state(revisited), { path: '/notes/example/', count: 1, liked: true });
-  const other = await get(['/notes/example/']);
-  assert.equal(cookieFor(other), undefined);
-  assert.deepEqual(await state(other), { path: '/notes/example/', count: 1, liked: false });
-  const otherCreated = await put('/notes/example/', true);
-  const otherCookie = cookieFor(otherCreated);
-  assert.equal((await state(otherCreated)).count, 2);
-  assert.deepEqual(await state(await put('/notes/example/', false, cookie)), { path: '/notes/example/', count: 1, liked: false });
-  assert.equal((await state(await put('/notes/example/', false, cookie))).count, 1);
-  assert.equal((await state(await get(['/notes/example/'], otherCookie))).liked, true);
+  assert.equal((await state(await put(path, true, 'session-42-other-device'))).count, 1);
+  assert.deepEqual(await state(await get([path], 'session-42-other-device')), { path, count: 1, liked: true });
+  assert.deepEqual(await state(await get([path])), { path, count: 1, liked: false });
+  assert.equal((await state(await put(path, true, 'session-43'))).count, 2);
+  assert.equal((await state(await put(path, false, 'session-42'))).count, 1);
+  assert.equal((await state(await put(path, false, 'session-42-other-device'))).count, 1);
+  assert.equal((await state(await get([path], 'session-43'))).liked, true);
 });
 
 test('published About pages support reading, liking, revisiting and cancelling', async () => {
@@ -59,13 +68,12 @@ test('published About pages support reading, liking, revisiting and cancelling',
     const first = await get([path]);
     assert.equal(cookieFor(first), undefined);
     assert.deepEqual(await state(first), { path, count: 0, liked: false });
-    const created = await put(path, true);
-    const cookie = cookieFor(created);
-    assert.match(cookie, /^daybook_engagement=/);
+    const session = 'session-42';
+    const created = await put(path, true, session);
     assert.deepEqual(await state(created), { path, count: 1, liked: true });
-    assert.deepEqual(await state(await get([path + '?ui=en_US#top'], cookie)), { path, count: 1, liked: true });
-    assert.deepEqual(await state(await put(path, true, cookie)), { path, count: 1, liked: true });
-    assert.deepEqual(await state(await put(path, false, cookie)), { path, count: 0, liked: false });
+    assert.deepEqual(await state(await get([path + '?ui=en_US#top'], session)), { path, count: 1, liked: true });
+    assert.deepEqual(await state(await put(path, true, session)), { path, count: 1, liked: true });
+    assert.deepEqual(await state(await put(path, false, session)), { path, count: 0, liked: false });
     assert.equal((await get([path], null, { 'X-Omit-About': '1' })).status, 404);
     assert.equal((await put(path, true, null, { 'X-Omit-About': '1' })).status, 404);
     assert.equal((await get([path], null, { 'X-Fail-Routes': '1' })).status, 503);
@@ -75,20 +83,20 @@ test('published About pages support reading, liking, revisiting and cancelling',
   }
 });
 
-test('encoded memo paths, batch reads, and an existing engagement Cookie share the same identity', async () => {
-  const cookie = 'daybook_engagement=12345678-1234-4234-8234-123456789abc';
-  assert.equal((await state(await put('/memos/%E9%9A%8F%E8%AE%B0/', true, cookie))).path, '/memos/随记/');
-  const response = await get(['/memos/随记/', '/en_US/notes/example/'], cookie);
+test('encoded memo paths and batch reads use the same account identity', async () => {
+  const session = 'session-42';
+  assert.equal((await state(await put('/memos/%E9%9A%8F%E8%AE%B0/', true, session))).path, '/memos/随记/');
+  const response = await get(['/memos/随记/', '/en_US/notes/example/'], session);
   assert.equal(cookieFor(response), undefined);
   const data = await response.json();
   assert.deepEqual(data.items.map(item => item.liked), [true, false]);
 });
 
 test('concurrent duplicates and cancellations keep the total consistent', async () => {
-  const cookies = Array.from({ length: 8 }, () => `daybook_engagement=${crypto.randomUUID()}`);
-  await Promise.all(cookies.flatMap(cookie => [put('/notes/parallel/', true, cookie), put('/notes/parallel/', true, cookie)]));
+  const sessions = Array.from({ length: 8 }, (_, index) => 'session-' + (index + 1));
+  await Promise.all(sessions.flatMap(session => [put('/notes/parallel/', true, session), put('/notes/parallel/', true, session)]));
   assert.equal((await state(await get(['/notes/parallel/']))).count, 8);
-  await Promise.all(cookies.flatMap(cookie => [put('/notes/parallel/', false, cookie), put('/notes/parallel/', false, cookie)]));
+  await Promise.all(sessions.flatMap(session => [put('/notes/parallel/', false, session), put('/notes/parallel/', false, session)]));
   assert.equal((await state(await get(['/notes/parallel/']))).count, 0);
 });
 
@@ -107,6 +115,6 @@ test('rejects unpublished paths, malformed requests and cross-site mutations wit
 
 test('a failed count trigger rolls back the like record', async () => {
   await db.exec("CREATE TRIGGER fail_count BEFORE INSERT ON like_counts WHEN NEW.path = '/notes/rollback/' BEGIN SELECT RAISE(ABORT, 'test failure'); END;");
-  assert.equal((await put('/notes/rollback/', true)).status, 503);
+  assert.equal((await put('/notes/rollback/', true, 'session-42')).status, 503);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM likes WHERE path = '/notes/rollback/'").first()).n, 0);
 });
