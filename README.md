@@ -120,12 +120,10 @@ npm run dev
 
 Both the global RSS entry (in the mobile drawer on small screens) and article metadata subscribe to the same `/rss.xml` feed. The dialog offers an ordinary feed link and a copyable address for RSS readers. The feed includes published notes and memos with their title, link, publication date and optional summary. It is not an email subscription or a per-article edit/comment notification service. RSS works on static hosting without the Worker; use `wrangler dev` to preview actual likes rather than the static-only `daybook serve`.
 
-## Privacy
+## Privacy and statistics
 
-Use the updated CLI and Worker together. With `stats.enabled: true`, a first-visit paper dialog asks about anonymous statistics, unchecked by default. Settings → Privacy reopens it. Closing without saving never grants consent. Preferences remain local and comments retain their existing lazy loading and Disable Comments control.
+The footer opens the privacy policy on demand. It describes browser preferences and the site's enabled features.
 
-The browser stores `{ "analytics": boolean }` in `daybook:privacy:v1`. Before runtime APIs start, same-origin `PUT /api/privacy` synchronizes that choice (false for a first visit), returning `{ "version": 1, "analytics": boolean }`. Only this endpoint creates `daybook_analytics`, an HttpOnly, Secure, SameSite=Lax Cookie lasting up to one year. Denying or withdrawing deletes it. `POST /api/hit` counts aggregate page views without an identity, and updates anonymous visitors only with both `analytics: true` and the analytics Cookie. `countView: false` refreshes consent-related statistics without another page view. Hits never set Cookies, so delayed hits cannot recreate a withdrawn identity. Existing historical counts remain; new analytics hashes use a separate namespace from likes.
+With `stats.enabled: true`, `POST /api/hit` takes a page path and counts the view. Live presence counts each active WebSocket connection separately, so a reader with several tabs open can contribute several connections. Both counts work without cookies.
 
-Presence uses a random ID for each WebSocket connection and does not read the account or analytics identity. Multiple tabs can therefore count as multiple online connections. Likes work with either privacy choice. On upgrade, `/api/privacy` expires the legacy engagement and visitor Cookies. No new schema migration is required beyond the existing stats and likes migrations.
-
-The CLI pauses runtime APIs if this privacy protocol is missing or unavailable, while browsing remains available. Saving shows a retryable message if server cleanup cannot be confirmed. Local preview requires the Worker (`npm run dev`) for actual Cookie behavior; `daybook serve` serves only static UI. Worker privacy tests cover consent, withdrawal, identity separation, migration and invalid requests; the CLI browser tests cover the dialog, keyboard/mobile behavior, persistence and unavailable storage/backend handling.
+Deploy the updated CLI and Worker together. Use `daybook serve` to preview the interface and the local Worker to test page views, live presence and likes.

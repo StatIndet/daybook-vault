@@ -1,4 +1,4 @@
-import { readBody } from './privacy.js';
+import { readJSON } from './request.js';
 
 function json(value, status = 200) {
   return Response.json(value, { status, headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization' } });
@@ -56,7 +56,7 @@ export async function handleLikes(request, env) {
     if (request.headers.get('Origin') !== url.origin) return json({ error: 'Forbidden' }, 403);
     if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return json({ error: 'Expected JSON' }, 415);
     let body;
-    try { body = await readBody(request); } catch { return json({ error: 'Invalid body' }, 400); }
+    try { body = await readJSON(request); } catch { return json({ error: 'Invalid body' }, 400); }
     if (!body || typeof body.liked !== 'boolean') return json({ error: 'Expected liked boolean' }, 400);
     paths = [articlePath(body.path)];
     desired = body.liked;

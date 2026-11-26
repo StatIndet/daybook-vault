@@ -24,7 +24,7 @@ export default { fetch(request, env, ctx) {
   } }, ctx);
 }};`;
 const modules = [{ type: 'ESModule', path: root + 'likes-harness.js', contents: harness }];
-for (const file of ['index.js', 'likes.js', 'privacy.js', 'github-sync.js', 'github-home.js']) modules.push({ type: 'ESModule', path: root + file, contents: await readFile(root + file, 'utf8') });
+for (const file of ['index.js', 'likes.js', 'request.js', 'github-sync.js', 'github-home.js']) modules.push({ type: 'ESModule', path: root + file, contents: await readFile(root + file, 'utf8') });
 const options = { modules, compatibilityDate: '2026-08-27', cf: false, logRequests: false, d1Databases: ['DB'] };
 const runtime = new Miniflare(convertV4MiniflareOptions ? convertV4MiniflareOptions(options) : options);
 after(() => runtime.dispose());
@@ -47,7 +47,7 @@ test('verified account likes survive new sessions and reject anonymous or invali
   assert.match(first.headers.get('Cache-Control'), /no-store/);
   assert.deepEqual(await state(first), { path, count: 0, liked: false });
   for (const [session, status] of [[null, 401], ['forged', 401], ['offline', 503]]) {
-    assert.equal((await put(path, true, session, { Cookie: 'daybook_engagement=' + crypto.randomUUID() })).status, status);
+    assert.equal((await put(path, true, session, { Cookie: 'unrelated=value' })).status, status);
   }
   const profile = await runtime.dispatchFetch(base + '/api/account', { headers: { Authorization: 'Bearer session-42' } });
   assert.deepEqual(await profile.json(), { id: 42, login: 'reader-42' });

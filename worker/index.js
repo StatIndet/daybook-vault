@@ -1,5 +1,5 @@
 import { handleAccount, handleLikes } from './likes.js';
-import { handlePrivacy, identityCookie, readBody } from './privacy.js';
+import { readJSON } from './request.js';
 import { readProfile, refreshProfile } from './github-sync.js';
 import { rewriteHome } from './github-home.js';
 
@@ -76,23 +76,6 @@ async function isWhitelisted(env, request, p) {
   return false;
 }
 
-/**
- * Hash visitor token using HMAC-SHA256
- */
-async function hashVisitorToken(token, salt) {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(salt),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, enc.encode(token));
-  const hashArray = Array.from(new Uint8Array(signature));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
 export default {
   async scheduled(controller, env, ctx) {
     await refreshProfile(env);
@@ -102,7 +85,6 @@ export default {
 
     if (url.pathname === '/api/account') return handleAccount(request);
     if (url.pathname === '/api/likes') return handleLikes(request, env);
-    if (url.pathname === '/api/privacy') return handlePrivacy(request);
 
     if (url.pathname === '/api/github') {
       if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method Not Allowed', { status: 405 });
@@ -143,18 +125,12 @@ export default {
       try {
         const getPage = env.DB.prepare(`SELECT views FROM page_stats WHERE path = ?`).bind(normalizedPath);
         const getSite = env.DB.prepare(`SELECT value FROM site_stats WHERE key = 'total_views'`);
-        const getVisitors = env.DB.prepare(`SELECT count(*) as count FROM visitors`);
-
-        const results = await env.DB.batch([getPage, getSite, getVisitors]);
-        const pageViews = results[0].results?.[0]?.views || 0;
-        const totalViews = results[1].results?.[0]?.value || 0;
-        const visitors = results[2].results?.[0]?.count || 0;
+        const [page, site] = await env.DB.batch([getPage, getSite]);
 
         return new Response(JSON.stringify({
           path: normalizedPath,
-          pageViews,
-          totalViews,
-          visitors
+          pageViews: page.results[0]?.views ?? 0,
+          totalViews: site.results[0]?.value ?? 0
         }), {
           headers: {
             "Content-Type": "application/json",
@@ -174,7 +150,12 @@ export default {
       }
 
       try {
-        const body = await readBody(request);
+        let body;
+        try {
+          body = await readJSON(request);
+        } catch {
+          return new Response("Bad Request", { status: 400 });
+        }
         if (typeof body?.path !== 'string' || !body.path) {
           return new Response("Bad Request", { status: 400 });
         }
@@ -184,16 +165,10 @@ export default {
           return new Response("Forbidden", { status: 403 });
         }
 
-        // We use a fallback salt instead of requiring the user to add a secret during one-click deployment.
-        const salt = env.STATS_SALT || "daybook-default-salt";
-
         // Basic origin check
         const origin = request.headers.get("origin");
-        if (origin) {
-          const u = new URL(request.url);
-          if (origin !== u.origin) {
-            return new Response("Forbidden Origin", { status: 403 });
-          }
+        if (origin && origin !== url.origin) {
+          return new Response("Forbidden Origin", { status: 403 });
         }
 
         // Bot check
@@ -202,9 +177,6 @@ export default {
           return new Response("OK", { status: 200 }); // fake success for bots
         }
 
-        const visitorToken = body.analytics === true ? identityCookie(request, 'daybook_analytics') : null;
-
-        // Prepare D1 batch
         const updatePage = env.DB.prepare(
           `INSERT INTO page_stats (path, views, updated_at) VALUES (?, 1, CURRENT_TIMESTAMP)
            ON CONFLICT(path) DO UPDATE SET views = views + 1, updated_at = CURRENT_TIMESTAMP`
@@ -214,31 +186,15 @@ export default {
           `UPDATE site_stats SET value = value + 1, updated_at = CURRENT_TIMESTAMP WHERE key = 'total_views'`
         );
 
-        const updates = body.countView === false ? [] : [updatePage, updateSite];
-        if (visitorToken) {
-          const visitorHash = await hashVisitorToken('analytics:' + visitorToken, salt);
-          updates.push(env.DB.prepare(
-            `INSERT INTO visitors (visitor_hash, first_seen_at, last_seen_at) VALUES (?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-             ON CONFLICT(visitor_hash) DO UPDATE SET last_seen_at = CURRENT_TIMESTAMP`
-          ).bind(visitorHash));
-        }
-        if (updates.length) await env.DB.batch(updates);
-
-        // Fetch the new stats to return
         const getPage = env.DB.prepare(`SELECT views FROM page_stats WHERE path = ?`).bind(normalizedPath);
         const getSite = env.DB.prepare(`SELECT value FROM site_stats WHERE key = 'total_views'`);
-        const getVisitors = env.DB.prepare(`SELECT count(*) as count FROM visitors`);
 
-        const results = await env.DB.batch([getPage, getSite, getVisitors]);
-        const pageViews = results[0].results?.[0]?.views || 0;
-        const totalViews = results[1].results?.[0]?.value || 0;
-        const visitors = results[2].results?.[0]?.count || 0;
+        const [, , page, site] = await env.DB.batch([updatePage, updateSite, getPage, getSite]);
 
-        const res = new Response(JSON.stringify({
+        return new Response(JSON.stringify({
           path: normalizedPath,
-          pageViews,
-          totalViews,
-          visitors
+          pageViews: page.results[0]?.views ?? 0,
+          totalViews: site.results[0]?.value ?? 0
         }), {
           headers: {
             "Content-Type": "application/json",
@@ -246,12 +202,7 @@ export default {
           }
         });
 
-        return res;
-
       } catch (err) {
-        if (err instanceof SyntaxError) {
-          return new Response("Bad Request", { status: 400 });
-        }
         console.error("hit api error", err);
         return new Response("Internal Server Error", { status: 500 });
       }
@@ -280,18 +231,12 @@ export default {
         }
       }
       
-      // A connection-only identity: never read analytics or engagement Cookies.
-      const visitorHash = crypto.randomUUID();
-
       const id = env.SITE_PRESENCE.idFromName("global");
       const obj = env.SITE_PRESENCE.get(id);
 
-      // Create a new request to pass headers to the DO
-      const doRequest = new Request(request.url, request);
-      doRequest.headers.set("X-Visitor-Hash", visitorHash);
-      doRequest.headers.set("X-Initial-Path", normalizedPath);
-
-      return obj.fetch(doRequest);
+      return obj.fetch(new Request(request.url, {
+        headers: { Upgrade: "websocket", "X-Initial-Path": normalizedPath }
+      }));
     }
 
     return env.ASSETS.fetch(request);
@@ -309,15 +254,13 @@ export class SitePresence {
       return new Response("Expected Upgrade: websocket", { status: 426 });
     }
 
-    const visitorHash = request.headers.get("X-Visitor-Hash");
-    let currentPath = request.headers.get("X-Initial-Path") || "/";
-    currentPath = normalizePath(currentPath);
+    const currentPath = normalizePath(request.headers.get("X-Initial-Path") || "/");
 
     const webSocketPair = new WebSocketPair();
     const [client, server] = Object.values(webSocketPair);
 
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ visitorHash, currentPath });
+    server.serializeAttachment({ currentPath });
 
     this.scheduleBroadcast();
 
@@ -328,31 +271,16 @@ export class SitePresence {
   }
 
   getPresenceStats() {
-    const siteVisitors = new Set();
-    const pageVisitors = new Map();
-
+    let siteViewers = 0;
+    const pageViewers = {};
     for (const ws of this.state.getWebSockets()) {
       const attachment = ws.deserializeAttachment();
       if (!attachment) continue;
-      const { visitorHash, currentPath } = attachment;
-
-      siteVisitors.add(visitorHash);
-
-      if (!pageVisitors.has(currentPath)) {
-        pageVisitors.set(currentPath, new Set());
-      }
-      pageVisitors.get(currentPath).add(visitorHash);
+      const { currentPath } = attachment;
+      siteViewers++;
+      pageViewers[currentPath] = (pageViewers[currentPath] ?? 0) + 1;
     }
-
-    const pageViewers = {};
-    for (const [path, set] of pageVisitors.entries()) {
-      pageViewers[path] = set.size;
-    }
-
-    return {
-      siteViewers: siteVisitors.size,
-      pageViewers
-    };
+    return { siteViewers, pageViewers };
   }
 
   broadcastUpdate() {
