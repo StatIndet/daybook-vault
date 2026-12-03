@@ -28,3 +28,50 @@ stats:
 
 share:
   text: '「{Title}」'
+
+seo:
+  pages:
+    notes:
+      description:
+        zh_CN: 按时间线浏览 Daybook 的全部文章、笔记与技术记录。
+        en_US: Browse all articles, notes, and technical records in Daybook by timeline.
+    archive:
+      description:
+        zh_CN: 按时间线浏览 Daybook 的全部文章、笔记与技术记录。
+        en_US: Browse all articles, notes, and technical records in Daybook by timeline.
+    graph:
+      description:
+        zh_CN: 探索 Daybook 中的知识关联网络。
+        en_US: Explore the knowledge association network in Daybook.
+    memos:
+      description:
+        zh_CN: 记录当下的想法、见闻与生活片段。
+        en_US: Thoughts, observations, and everyday moments.
+    calendar:
+      description:
+        zh_CN: 按发布日期和标签浏览 Daybook 的文章。
+        en_US: Browse Daybook articles by publication date and tag.
+    tag:
+      description:
+        zh_CN: 浏览 Daybook 中与「{Tag}」相关的文章、笔记与技术记录。
+        en_US: Browse articles, notes, and technical records related to '{Tag}' in Daybook.
+privacy:
+  sections:
+    preferences:
+      zh_CN: 主题、界面语言和阅读偏好保存在当前浏览器。
+      en_US: Your browser stores your theme, language, and reading preferences.
+    stats:
+      zh_CN: 本站累计页面浏览量，并按当前连接数显示在线人数。这两项统计均无需 Cookie。
+      en_US: Views are counted per page. Online counts reflect open connections. Both work without cookies.
+    account:
+      zh_CN: 使用 GitHub 登录时，当前浏览器会保存 giscus 登录会话。
+      en_US: After GitHub sign-in, your browser stores your giscus session.
+    likes:
+      zh_CN: 本站按 GitHub 账号记录点赞。
+      en_US: The site links likes to your GitHub account.
+    comments:
+      zh_CN: 评论公开发布在 GitHub Discussions。
+      en_US: Comments are public on GitHub Discussions.
+    hosting:
+      zh_CN: 托管服务处理访问请求时可能记录 IP 地址等连接信息。
+      en_US: The hosting provider may log connection details such as IP addresses.
