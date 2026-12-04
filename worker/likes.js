@@ -9,7 +9,7 @@ function json(value, status = 200) {
 async function githubAccount(request) {
   const session = /^Bearer ([^\s]{1,4096})$/.exec(request.headers.get('Authorization') || '')?.[1];
   if (!session) return json({ error: 'Sign in with GitHub' }, 401);
-  const options = { redirect: 'error', signal: AbortSignal.timeout(6000) };
+  const options = { redirect: 'manual', signal: AbortSignal.timeout(6000) };
   const exchange = await fetch('https://giscus.app/api/oauth/token', {
     ...options, method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ session }),
@@ -42,6 +42,7 @@ function articlePath(raw) {
   if (typeof raw !== 'string' || raw.length > 1024 || !raw.startsWith('/') || raw.startsWith('//')) return null;
   try {
     const path = decodeURI(new URL(raw, 'https://daybook.invalid').pathname).replace(/\/+$/, '') + '/';
+    if (path === '/' || path === '/en_US/') return path;
     return /^\/(?:en_US\/)?(?:about|(?:notes|memos)\/.+)\/$/.test(path) ? path : null;
   } catch { return null; }
 }
@@ -66,7 +67,7 @@ export async function handleLikes(request, env) {
   if (!paths.length || paths.length > 50 || paths.includes(null)) return json({ error: 'Invalid article paths' }, 400);
 
   try {
-    // Fail closed: only currently published articles and About pages may receive likes.
+    // Fail closed: only published routes that support likes may receive them.
     const response = await env.ASSETS.fetch(new URL('/routes.json', url.origin));
     if (!response.ok) return json({ error: 'Routes unavailable' }, 503);
     const routes = await response.json();

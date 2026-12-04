@@ -1,129 +1,46 @@
 # Daybook Vault
 
-A starter vault and template repository for [Daybook](https://github.com/StatIndet/daybook), a minimalist static blog generator for Obsidian notes.
+Use this template to publish an Obsidian notebook with the [Daybook CLI](https://github.com/StatIndet/daybook).
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/StatIndet/daybook-vault)
 
-## Deploy to Cloudflare
+## Write your first page
 
-This template is configured for Cloudflare Workers Builds. Click the button above to automatically:
-1. Clone this repository to your GitHub account.
-2. Provision a D1 Database (for page-view statistics).
-3. Provision a Durable Object namespace (for realtime viewing presence).
-4. Build the static site and deploy the API worker to Cloudflare.
+1. Create a repository from this template and clone it. Open its `vault/` folder in Obsidian.
+2. Set your public URL, author name and site name in [daybook.yaml](daybook.yaml).
+3. Edit the [Chinese homepage](vault/pages/home.md) and [English homepage](vault/pages/home-en.md). Each has a title, summary and Markdown body.
+4. Create `vault/notes/First walk.md` with the content below. The filename becomes the title. Keep it stable after publishing.
 
-Subsequent git pushes to your repository will automatically trigger a new deployment.
+```markdown
+---
+date: 2026-12-04
+lang: en_US
+tags: [fieldwork]
+summary: A walk along the river after rain.
+---
 
-## Writing in Obsidian
+The water reached the lower steps this morning.
+```
 
-1. Open Obsidian and select **Open folder as vault**.
-2. Select the `vault/` directory inside this repository.
-3. Write articles in `vault/notes/`, short entries in `vault/memos/`, and place attachments in `vault/attachments/`.
-4. The global Daybook configuration remains at the repository root (`daybook.yaml`), which is outside the Obsidian vault.
-5. The built static site is output to `public/`, completely separate from your source files.
+Use `vault/memos/` for short entries and `vault/attachments/` for images. Set `draft: true` to omit an entry from the generated site. See the [frontmatter examples](vault/notes/frontmatter.md).
 
-Notes and memos use the Markdown filename as their title; do not add a `title` property. Keep existing filenames to preserve published URLs. The only required property is a valid `date`, either `YYYY-MM-DD` or an RFC 3339 timestamp such as `2026-10-02T21:30:00+08:00`. `draft: true` keeps an entry out of every public output.
+## Preview locally
 
-Memos appear in the `/memos/` timeline alongside Notes and Archive in the navigation. `tags` and a plain-text `location` are optional. The included memo examples demonstrate text, a quotation, a local image and a checklist. They share RSS, search, Obsidian links and the graph with notes, but do not appear in Archive. Calendar and tag filters combine with search across body text, filenames, dates, locations and tags. The timeline shows the full text and up to four images, with additional images available on the detail page. Use `[[notes/filename]]` or `[[memos/filename]]` to disambiguate links across the two directories.
-
-The Obsidian templates are in `vault/_templates/daybook-note.md` and `vault/_templates/daybook-memo.md`. Use the updated local CLI described below until a release containing memos is available.
-
-Set `pinned: true` in a memo's frontmatter to pin it above ordinary entries; both groups remain newest first. Set `pinned: false` or omit it to unpin, then rebuild. Search, calendar and tag filters still apply. The `阅读间隙` example is pinned, and the memo template defaults to `pinned: false`.
-
-Memos support an optional `updated` property (a date or RFC 3339 timestamp), shown in the timeline and detail page without changing publication-date ordering. Memos do not calculate word counts or reading time, and their detail pages do not offer reader mode. The old `pin` frontmatter property has been renamed to `pinned` for both notes and memos; rename it in existing files.
-
-## Local Build
-
-To build the static site locally:
+Install Node.js 24 or later and run these commands from the repository root in Bash.
 
 ```bash
 npm ci
 npm run build
-```
-
-The output will be generated in the `public/` directory.
-
-You can preview the site and the worker API locally using:
-
-```bash
-npm run dev
-```
-
-## Dependency updates
-
-Dependabot checks npm dependencies weekly and opens pull requests that update both `package.json` and `package-lock.json`. Wrangler keeps a caret version range; the `increase` strategy raises its minimum version with each update. Keep both files committed and use `npm ci` for builds.
-
-Before merging dependency updates, run `npm ci`, `npm run build` (set `DAYBOOK_BINARY` when testing an unreleased local CLI), and then `npm run test:worker`; the asset tests read the generated site. Apply local migrations with `npx wrangler d1 migrations apply DB --local`, start `npm run dev -- --local`, and check that the homepage and Worker API respond. Repeat this validation whenever changing `compatibility_date` in `wrangler.jsonc`; the locked Wrangler runtime must support that date.
-
-Each repository created from this template needs its own Dependabot configuration on its default branch. Existing repositories must copy these dependency updates too; forks must explicitly enable Dependabot version updates in GitHub settings.
-
-## Daybook Version
-
-The Daybook CLI version used for building the site is specified in the `.daybook-version` file at the root of this repository.
-
-- By default, it is set to `latest`, which will automatically fetch the latest stable release from GitHub.
-- If you want a reproducible build environment, you can pin it to a specific release tag (e.g., `v2026.08.24.2`).
-
-## Configuration
-
-Configure your site globally in `daybook.yaml`. Leave `site.url` empty if you don't want to enforce a specific domain initially. You can configure it later once your domain is set up on Cloudflare.
-
-## GitHub updates
-
-The homepage is synchronized from the official GitHub APIs during every local build. This vault's Worker also refreshes a public profile snapshot in KV at minute 17 of each hour (UTC), then rewrites both the homepage HTML and SEO metadata on the server. Visitors do not wait for live GitHub requests. When GitHub is unavailable, the last successful snapshot remains available.
-
-Set `github.username` in `daybook.yaml` and `GITHUB_USERNAME` in `wrangler.jsonc` to the same account. The `GITHUB_CACHE` namespace is automatically provisioned by Wrangler when deploying; an existing namespace can instead be selected by adding its `id` to the binding. Set `GITHUB_TOKEN` as a local build environment variable and a Worker secret to enable exact pinned repositories, contribution calendar and profile status. Use public-read access only; do not put credentials in YAML, the Worker config or committed files. The first build can run without a token and provides public REST data.
-
-Use the updated Daybook CLI when building this vault. The setup script still follows `.daybook-version`; publishing this source change requires releasing the CLI or pointing the build to the corresponding compiled binary.
-
-For local review before a release, build the CLI source and select that binary explicitly:
-
-```bash
-cd /home/statindet/Projects/daybook
-go build -o /tmp/daybook-local ./cmd/daybook
-cd /home/statindet/Documents/daybook-vault
-DAYBOOK_BINARY=/tmp/daybook-local npm run build
-```
-
-Validate locally before publishing:
-
-```bash
-npm ci
-npm run build
-npx wrangler deploy --dry-run
-npx wrangler types
-npx wrangler dev --test-scheduled
-```
-
-With the local Worker running, visit `/`, `/en_US/`, and `/api/github`. Request `/__scheduled` to exercise the cron handler. Check that a changed GitHub Bio appears in the visible profile and in `description`, Open Graph, Twitter and JSON-LD metadata. The stats D1 database and presence Durable Object remain separate from the profile KV.
-
-The placeholder D1 database ID must be replaced with your existing database ID before a real deployment. Generated pages, local KV state, `.dev.vars`, and `.daybook-cache` remain ignored.
-
-## Comments
-
-Comments use the public `StatIndet/giscus` Discussions repository and its Announcements category. `daybook.yaml` contains the repository/category IDs. Articles keep their canonical path as the discussion mapping; add `comment: false` to an article to disable comments. Reader settings can also disable loading. Posting requires GitHub sign-in. Historical Waline comments are not imported.
-
-The updated CLI supplies four matching themes and fonts, including CORS headers for immutable assets. For local testing of this unreleased migration, use the `DAYBOOK_BINARY` build command above, then run `./.daybook/bin/daybook serve` and open `http://localhost:1313`. Local pages use local theme assets; posting still writes real Discussions, so use a dedicated test article. Deploy with the updated CLI release after review.
-
-## Likes and RSS
-
-With `stats.enabled: true`, readers can sign in using the header, mobile drawer or giscus comment box and like published articles with the same GitHub account across devices. The Worker verifies the giscus session and GitHub user ID. Historical anonymous likes remain in totals. Deploy a CLI version with the account controls together with this Worker.
-
-Apply `migrations/0002_likes.sql` before serving the new Worker. The existing `npm run deploy` command applies pending remote migrations before deployment. For local preview, apply migrations locally first:
-
-```bash
 npx wrangler d1 migrations apply DB --local
-npm run dev
+npm run dev -- --local
 ```
 
-`GET /api/likes?path=/notes/example/` returns `{ "identity": "github", "items": [{ "path": "/notes/example/", "count": 0, "liked": false }] }`. Repeated `path` parameters support up to 50 articles. Authenticated requests send the giscus session as a Bearer credential. Same-origin `PUT /api/likes` with JSON `{ "path": "/notes/example/", "liked": true }` sets a like; `false` removes it. Duplicate requests are idempotent. Only published article routes are accepted, and personal responses are never publicly cached. A failed API request leaves the button's last confirmed state unchanged and allows retry. `npm run test:worker` covers real local D1 transactions, concurrency, cancellations and request validation.
+Open the address printed by Wrangler. The build installs the CLI pinned in `.daybook-version`, prepares Chromium for social cards, generates `public/` and tests the Worker. On Debian or Ubuntu with missing browser libraries, run `npm run daybook:setup-og -- --user-deps` after CLI setup.
 
-Both the global RSS entry (in the mobile drawer on small screens) and article metadata subscribe to the same `/rss.xml` feed. The dialog offers an ordinary feed link and a copyable address for RSS readers. The feed includes published notes and memos with their title, link, publication date and optional summary. It is not an email subscription or a per-article edit/comment notification service. RSS works on static hosting without the Worker; use `wrangler dev` to preview actual likes rather than the static-only `daybook serve`.
+## Publish with Cloudflare Workers Builds
 
-## Privacy and statistics
+Connect the repository's production branch. Use `npm run build` as the build command and `npm run deploy` as the deploy command. Configure the D1 database bound as `DB` and set its ID in `wrangler.jsonc`. The deploy command applies pending remote migrations before deploying the Worker and static assets.
 
-The footer opens the privacy policy on demand. It describes browser preferences and the site's enabled features.
+D1 stores views and likes. The `SITE_PRESENCE` Durable Object counts active connections. The optional contribution calendar uses `GITHUB_CACHE` (KV). To enable daily refreshes, set `vars.GITHUB_USERNAME` to your login, configure a cron trigger and add a matching `::github-contributions{user="your-login" live="true"}` to the homepage.
 
-With `stats.enabled: true`, `POST /api/hit` takes a page path and counts the view. Live presence counts each active WebSocket connection separately, so a reader with several tabs open can contribute several connections. Both counts work without cookies.
-
-Deploy the updated CLI and Worker together. Use `daybook serve` to preview the interface and the local Worker to test page views, live presence and likes.
+Comments are disabled by default. To enable GitHub sign-in for comments and likes, configure giscus with your own Discussions repository and category in `daybook.yaml`. Update the privacy text to describe the features you enable.

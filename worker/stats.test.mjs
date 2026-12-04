@@ -14,7 +14,7 @@ export default { fetch(request, env, ctx) {
       : new Response(null, { status: 404 })
   } }, ctx);
 }};` }];
-for (const file of ['index.js', 'request.js', 'likes.js', 'github-sync.js', 'github-home.js']) {
+for (const file of ['index.js', 'request.js', 'likes.js', 'contributions.js']) {
   modules.push({ type: 'ESModule', path: root + file, contents: await readFile(root + file, 'utf8') });
 }
 const options = { modules, compatibilityDate: '2026-08-27', cf: false, logRequests: false, d1Databases: ['DB'] };

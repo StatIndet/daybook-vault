@@ -7,12 +7,7 @@
     "directory": "public",
     "binding": "ASSETS",
     "run_worker_first": [
-      "/api/*",
-      "/",
-      "/index.html",
-      "/en_US",
-      "/en_US/",
-      "/en_US/index.html"
+      "/api/*"
     ]
   },
   "d1_databases": [
@@ -51,11 +46,6 @@
     }
   ],
   "vars": {
-    "GITHUB_USERNAME": "StatIndet"
-  },
-  "triggers": {
-    "crons": [
-      "17 * * * *"
-    ]
+    "GITHUB_USERNAME": "octocat"
   }
 }

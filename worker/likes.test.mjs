@@ -7,6 +7,8 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const harness = `import worker from './index.js';
 globalThis.fetch = async (url, init) => {
+  // Let workerd validate the request options before simulating either upstream.
+  if (new Request(url, init).redirect !== 'manual') throw new Error('Unexpected OAuth redirect mode');
   if (url === 'https://giscus.app/api/oauth/token') {
     const { session } = JSON.parse(init.body);
     if (session === 'offline') return new Response('', { status: 503 });
@@ -20,11 +22,11 @@ globalThis.fetch = async (url, init) => {
 export default { fetch(request, env, ctx) {
   return worker.fetch(request, { ...env, ASSETS: { fetch: async () =>
     request.headers.has('X-Fail-Routes') ? new Response('missing', {status: 404}) :
-    Response.json(['/notes/example/', '/memos/随记/', '/en_US/notes/example/', '/notes/parallel/', '/notes/rollback/', '/about/', '/en_US/about/'].filter(path => !request.headers.has('X-Omit-About') || !path.endsWith('/about/')))
+    Response.json(['/', '/en_US/', '/notes/example/', '/memos/随记/', '/en_US/notes/example/', '/notes/parallel/', '/notes/rollback/', '/about/', '/en_US/about/'].filter(path => path !== request.headers.get('X-Omit-Path')))
   } }, ctx);
 }};`;
 const modules = [{ type: 'ESModule', path: root + 'likes-harness.js', contents: harness }];
-for (const file of ['index.js', 'likes.js', 'request.js', 'github-sync.js', 'github-home.js']) modules.push({ type: 'ESModule', path: root + file, contents: await readFile(root + file, 'utf8') });
+for (const file of ['index.js', 'likes.js', 'request.js', 'contributions.js']) modules.push({ type: 'ESModule', path: root + file, contents: await readFile(root + file, 'utf8') });
 const options = { modules, compatibilityDate: '2026-08-27', cf: false, logRequests: false, d1Databases: ['DB'] };
 const runtime = new Miniflare(convertV4MiniflareOptions ? convertV4MiniflareOptions(options) : options);
 after(() => runtime.dispose());
@@ -63,8 +65,8 @@ test('verified account likes survive new sessions and reject anonymous or invali
   assert.equal((await state(await get([path], 'session-43'))).liked, true);
 });
 
-test('published About pages support reading, liking, revisiting and cancelling', async () => {
-  for (const path of ['/about/', '/en_US/about/']) {
+test('published home and About pages support reading, liking, revisiting and cancelling', async () => {
+  for (const path of ['/', '/en_US/', '/about/', '/en_US/about/']) {
     const first = await get([path]);
     assert.equal(cookieFor(first), undefined);
     assert.deepEqual(await state(first), { path, count: 0, liked: false });
@@ -74,8 +76,8 @@ test('published About pages support reading, liking, revisiting and cancelling',
     assert.deepEqual(await state(await get([path + '?ui=en_US#top'], session)), { path, count: 1, liked: true });
     assert.deepEqual(await state(await put(path, true, session)), { path, count: 1, liked: true });
     assert.deepEqual(await state(await put(path, false, session)), { path, count: 0, liked: false });
-    assert.equal((await get([path], null, { 'X-Omit-About': '1' })).status, 404);
-    assert.equal((await put(path, true, null, { 'X-Omit-About': '1' })).status, 404);
+    assert.equal((await get([path], null, { 'X-Omit-Path': path })).status, 404);
+    assert.equal((await put(path, true, null, { 'X-Omit-Path': path })).status, 404);
     assert.equal((await get([path], null, { 'X-Fail-Routes': '1' })).status, 503);
   }
   for (const path of ['/about/child/', '/aboutness/', '/archive/']) {
@@ -102,7 +104,7 @@ test('concurrent duplicates and cancellations keep the total consistent', async 
 
 test('rejects unpublished paths, malformed requests and cross-site mutations without writing', async () => {
   assert.equal((await get(['/notes/draft/'])).status, 404);
-  for (const path of ['/', '/memos/', '/notes/%ZZ/', '//evil.test/notes/example/']) assert.equal((await get([path])).status, 400);
+  for (const path of ['/memos/', '/notes/%ZZ/', '//evil.test/notes/example/']) assert.equal((await get([path])).status, 400);
   assert.equal((await get(['/notes/example/'], null, { 'X-Fail-Routes': '1' })).status, 503);
   assert.equal((await put('/notes/example/', true, null, { Origin: 'https://evil.test' })).status, 403);
   assert.equal((await put('/notes/example/', true, null, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
