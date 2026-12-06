@@ -32,7 +32,7 @@ const modules = [{
     };
   `,
 }];
-for (const file of ['index.js', 'request.js', 'likes.js', 'contributions.js']) {
+for (const file of ['index.js', 'request.js', 'likes.js', 'contributions.js', 'comment-count.js']) {
   modules.push({ type: 'ESModule', path: root + file, contents: await readFile(root + file, 'utf8') });
 }
 const options = {

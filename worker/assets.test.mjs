@@ -9,7 +9,7 @@ const workerDir = fileURLToPath(new URL('.', import.meta.url));
 const manifest = JSON.parse(await readFile(publicDir + 'assets-manifest.json', 'utf8'));
 const routes = JSON.parse(await readFile(publicDir + 'routes.json', 'utf8'));
 const modules = [];
-for (const file of ['index.js', 'likes.js', 'request.js', 'contributions.js']) modules.push({ type: 'ESModule', path: workerDir + file, contents: await readFile(workerDir + file, 'utf8') });
+for (const file of ['index.js', 'likes.js', 'request.js', 'contributions.js', 'comment-count.js']) modules.push({ type: 'ESModule', path: workerDir + file, contents: await readFile(workerDir + file, 'utf8') });
 const options = {
   modules, compatibilityDate: '2026-08-27', cf: false, logRequests: false,
   assets: { directory: publicDir, binding: 'ASSETS', run_worker_first: ['/api/*'], routerConfig: { has_user_worker: true } },

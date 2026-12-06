@@ -26,7 +26,7 @@ export default { fetch(request, env, ctx) {
   } }, ctx);
 }};`;
 const modules = [{ type: 'ESModule', path: root + 'likes-harness.js', contents: harness }];
-for (const file of ['index.js', 'likes.js', 'request.js', 'contributions.js']) modules.push({ type: 'ESModule', path: root + file, contents: await readFile(root + file, 'utf8') });
+for (const file of ['index.js', 'likes.js', 'request.js', 'contributions.js', 'comment-count.js']) modules.push({ type: 'ESModule', path: root + file, contents: await readFile(root + file, 'utf8') });
 const options = { modules, compatibilityDate: '2026-08-27', cf: false, logRequests: false, d1Databases: ['DB'] };
 const runtime = new Miniflare(convertV4MiniflareOptions ? convertV4MiniflareOptions(options) : options);
 after(() => runtime.dispose());

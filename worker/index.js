@@ -1,3 +1,4 @@
+import { serveCommentCounts } from './comment-count.js';
 import { handleAccount, handleLikes } from './likes.js';
 import { readJSON } from './request.js';
 import { refreshContributions, serveContributions } from './contributions.js';
@@ -82,6 +83,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    if (url.pathname === '/api/comment-count') return serveCommentCounts(request, env, ctx);
     if (url.pathname === '/api/github-contributions') return serveContributions(request, env, url);
     if (url.pathname === '/api/account') return handleAccount(request);
     if (url.pathname === '/api/likes') return handleLikes(request, env);

@@ -8,7 +8,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 const root = new URL('../', import.meta.url);
 const config = JSON.parse(await readFile(new URL('wrangler.jsonc', root), 'utf8'));
 const modules = [];
-for (const file of [config.main, 'worker/request.js', 'worker/likes.js', 'worker/contributions.js']) {
+for (const file of [config.main, 'worker/request.js', 'worker/likes.js', 'worker/contributions.js', 'worker/comment-count.js']) {
   modules.push({ type: 'ESModule', path: fileURLToPath(new URL(file, root)), contents: await readFile(new URL(file, root), 'utf8') });
 }
 const options = {
